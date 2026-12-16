@@ -122,19 +122,41 @@ bare `<DD_SITE>` for regional sites (`us3`/`us5`/`ap1.datadoghq.com`) — never
 
 ```bash
 # Base sites (datadoghq.com, datadoghq.eu) — endpoint is app.<DD_SITE>
-sbx secret set-custom --host app.datadoghq.com --env DD_API_KEY --value <api-key>
-sbx secret set-custom --host app.datadoghq.com --env DD_APP_KEY --value <app-key>
+sbx secret set-custom --host app.datadoghq.com --env DD_API_KEY --header DD-API-KEY         --value <api-key>
+sbx secret set-custom --host app.datadoghq.com --env DD_APP_KEY --header DD-APPLICATION-KEY --value <app-key>
 
 # Regional sites (us3/us5/ap1) — endpoint is the bare <DD_SITE>, e.g.:
-# sbx secret set-custom --host us3.datadoghq.com --env DD_API_KEY --value <api-key>
-# sbx secret set-custom --host us3.datadoghq.com --env DD_APP_KEY --value <app-key>
+# sbx secret set-custom --host us3.datadoghq.com --env DD_API_KEY --header DD-API-KEY         --value <api-key>
+# sbx secret set-custom --host us3.datadoghq.com --env DD_APP_KEY --header DD-APPLICATION-KEY --value <app-key>
 ```
+
+> **Bind the app key to `DD-APPLICATION-KEY` explicitly — or AI Guard 403s.** The
+> ddtrace AI Guard client sends two headers: `DD-API-KEY` (the API key) and
+> `DD-APPLICATION-KEY` (the application key). Since **sbx v0.55.0** the proxy
+> injects a custom secret *only* into the header(s) it is bound to; without
+> `--header` it falls back to `secret.custom.defaultHeaders`
+> (`Authorization, X-Api-Key, Api-Key, X-Auth-Token, Private-Token, X-Goog-Api-Key,
+> DD-API-KEY`). `DD-API-KEY` is in that list so the API key works by default, but
+> **`DD-APPLICATION-KEY` is not** — so an unbound `DD_APP_KEY` is never swapped, the
+> raw `sbx-cs-…` placeholder reaches Datadog as the application key, and
+> `evaluate()` fails with **HTTP 403**. The `--header` flags above fix it. To
+> correct a secret you already stored, rebind in place:
+> `sbx secret set-custom --placeholder <sbx-cs-…> --header DD-APPLICATION-KEY`
+> (header-only changes keep the stored value; changing the *host* re-prompts for
+> the key).
 
 Add `--sandbox <name>` to scope a secret to one sandbox (otherwise it applies to
 all); pass `--ref 'op://…'` instead of `--value` to source from 1Password without
-putting the key in your shell history. Confirm with `sbx secret ls`. A freshly
-created sandbox picks up the placeholder as `DD_API_KEY` / `DD_APP_KEY`
-automatically; for an already-running sandbox, recreate it so the env is injected.
+putting the key in your shell history. Confirm with `sbx secret ls` (it shows the
+bound header per secret). A freshly created sandbox picks up the placeholder as
+`DD_API_KEY` / `DD_APP_KEY` automatically; for an already-running sandbox, recreate
+it so the env is injected.
+
+> **For the `apm=true` trace UI**, the in-sandbox Agent also sends the API key to
+> `trace.agent.<DD_SITE>` and `api.<DD_SITE>`, not just `app.<DD_SITE>`. Broaden the
+> **API key** host to a wildcard so one entry covers all three (the app key stays on
+> `app.<DD_SITE>` — trace intake needs only the API key):
+> `sbx secret set-custom --host '**.datadoghq.com' --env DD_API_KEY --header DD-API-KEY --value <api-key>`
 
 Get keys in Datadog under **Organization Settings → API Keys / Application Keys**.
 
@@ -178,6 +200,57 @@ Datadog AI Guard trace.
 > governance, the org has to terminate/inject at its managed egress, or you route
 > AI Guard calls through a path the sbx proxy intercepts. On a `Local policy only`
 > daemon (the kit's allowlist applies), injection works and you get real verdicts.
+
+## Getting audit decisions into the Datadog console
+
+A common surprise: the kit "works and triggers locally" — `sbx policy log` shows
+ALLOW/DENY egress decisions — but **nothing appears in the Datadog console**.
+There are two separate data paths, and only one reaches Datadog:
+
+| What you see | Reaches Datadog? | Where |
+| --- | --- | --- |
+| Governance audit decisions (connection-level ALLOW/DENY) | **Yes** — when AI Governance is enabled | Logs → Log Explorer, `source:docker-audit` |
+| AI Guard evaluation verdicts (the `action: DENY` jailbreak result) | **No** on org-managed governance | not forwarded (see the Governance note above) |
+
+**The audit stream forwards only when the daemon is org-managed.** On a
+local-policy daemon the decisions are enforced and logged *locally* but are never
+relayed to Docker Cloud, so the Datadog Logs connector sits healthy-but-empty with
+nothing to forward. The switch that turns forwarding on is enabling **AI
+Governance** in Docker Cloud so your daemon shows `Governance: Managed by <org>`
+(`sbx policy ls`). Forwarded records carry `"policy_source":"remote"` + a `pol_...`
+policy id; the connector is configured org-side under **AI Platform → Audit logs →
+Export & Connectors → Datadog Logs** (not a local `sbx` toggle).
+
+Query in Log Explorer (use an explicit time range, **not** Live Tail — it only
+streams events that arrive after you open it):
+
+```
+source:docker-audit @org_name:<org> @action_type:network_egress
+source:docker-audit @org_name:<org> @decision:AUDIT_DECISION_DENY
+```
+
+> **Always scope by `@org_name:<org>`.** The Datadog Logs index is shared across
+> multiple Docker demo orgs, so an unscoped query shows everyone's traffic (or, in
+> the wrong time window, looks empty) — a frequent reason it seems like "no data
+> arrived" when it actually did.
+
+Import `docs/ai-guard-audit-dashboard.json` as a dashboard (Dashboards → New →
+Import JSON) for a prebuilt view; it exposes an `$org` template variable scoped to
+`@org_name`. For readability, add a Datadog log pipeline rule on
+`source:docker-audit` that maps `action_type` / `decision` to the reserved
+`message` attribute.
+
+**Fallback for local-policy daemons:** if you can't run under org governance,
+`scripts/push-audit-logs.sh` probes a running sandbox for real ALLOW/DENY
+decisions and POSTs them straight to the Datadog Logs intake with the identical
+shape the connector emits:
+
+```bash
+DD_API_KEY=<key> [DD_SITE=datadoghq.com] [SBX=<sandbox>] scripts/push-audit-logs.sh
+```
+
+It reads `DD_API_KEY` from the environment (never printed) and, on success
+(HTTP 202), the events land under `source:docker-audit @sandbox_id:<sandbox>`.
 
 ## Usage
 
