@@ -1,0 +1,293 @@
+{
+  "title": "AI Guard – Sandbox Governance Audit",
+  "description": "Docker AI Governance audit stream (source:docker-audit) forwarded to Datadog Logs. Connection-level ALLOW/DENY decisions from sandbox egress + filesystem mounts. Use the $org template variable to scope by org_name.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "template_variables": [
+    {
+      "name": "org",
+      "prefix": "@org_name",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "title": "Total audit events",
+        "type": "query_value",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": []
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": { "x": 0, "y": 0, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Denied decisions",
+        "type": "query_value",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit @decision:AUDIT_DECISION_DENY $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": []
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_links": []
+      },
+      "layout": { "x": 3, "y": 0, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Distinct sandboxes",
+        "type": "query_value",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "cardinality", "metric": "@sandbox_id" },
+                "group_by": []
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": { "x": 6, "y": 0, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Distinct egress destinations",
+        "type": "query_value",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit @action_type:network_egress $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "cardinality", "metric": "@resource_id" },
+                "group_by": []
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": { "x": 9, "y": 0, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Decisions over time",
+        "type": "timeseries",
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": [
+                  {
+                    "facet": "@decision",
+                    "limit": 10,
+                    "sort": { "order": "desc", "aggregation": "count" }
+                  }
+                ]
+              }
+            ],
+            "formulas": [{ "formula": "q1" }],
+            "style": { "palette": "dog_classic" },
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 2, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Events by action type",
+        "type": "timeseries",
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": [
+                  {
+                    "facet": "@action_type",
+                    "limit": 10,
+                    "sort": { "order": "desc", "aggregation": "count" }
+                  }
+                ]
+              }
+            ],
+            "formulas": [{ "formula": "q1" }],
+            "style": { "palette": "cool" },
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 2, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Top egress destinations (resource_id)",
+        "type": "toplist",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit @action_type:network_egress $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": [
+                  {
+                    "facet": "@resource_id",
+                    "limit": 15,
+                    "sort": { "order": "desc", "aggregation": "count" }
+                  }
+                ]
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 5, "width": 4, "height": 4 }
+    },
+    {
+      "definition": {
+        "title": "Events by org",
+        "type": "toplist",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": [
+                  {
+                    "facet": "@org_name",
+                    "limit": 10,
+                    "sort": { "order": "desc", "aggregation": "count" }
+                  }
+                ]
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ]
+      },
+      "layout": { "x": 4, "y": 5, "width": 4, "height": 4 }
+    },
+    {
+      "definition": {
+        "title": "Top policy rules matched",
+        "type": "toplist",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q1",
+                "search": { "query": "source:docker-audit $org" },
+                "indexes": ["*"],
+                "compute": { "aggregation": "count" },
+                "group_by": [
+                  {
+                    "facet": "@policy_rule",
+                    "limit": 10,
+                    "sort": { "order": "desc", "aggregation": "count" }
+                  }
+                ]
+              }
+            ],
+            "formulas": [{ "formula": "q1" }]
+          }
+        ]
+      },
+      "layout": { "x": 8, "y": 5, "width": 4, "height": 4 }
+    },
+    {
+      "definition": {
+        "title": "Recent audit events",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "source:docker-audit $org",
+              "indexes": [],
+              "storage": "hot"
+            },
+            "columns": [
+              { "field": "status_line", "width": "auto" },
+              { "field": "timestamp", "width": "auto" },
+              { "field": "@org_name", "width": "auto" },
+              { "field": "@sandbox_id", "width": "auto" },
+              { "field": "@action_type", "width": "auto" },
+              { "field": "@decision", "width": "auto" },
+              { "field": "@resource_id", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 9, "width": 12, "height": 4 }
+    }
+  ]
+}
