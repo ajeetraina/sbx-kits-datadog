@@ -39,22 +39,29 @@ env:
 
 jobs:
   publish:
-    # sbx ships as a macOS arm64 cask only, so publish from an Apple-silicon runner.
-    runs-on: macos-latest
+    # Runs on Linux. The macos-latest runner kept getting starved — jobs sat
+    # unassigned ~15 min, then GitHub cancelled them, red-X'ing the whole run.
+    # sbx ships Linux packages at docker/sbx-releases, and `sbx kit
+    # validate/push/login` need no daemon, so Ubuntu works and gets a runner
+    # instantly. v2 is the stable/maintenance kit, so `continue-on-error` keeps a
+    # transient v2 hiccup from failing the run or blocking the authoritative v3
+    # publish (publish-v3 below is the source of truth).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
       - name: Install sbx CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Use the STABLE cask, not @rc. The release-candidate channel moves
-          # under us and has broken this job twice: v0.48-rc first required an
-          # `sbx login` session for `sbx kit validate`, then added a credential
-          # cross-check that rejects this v2 spec ("... all route host
-          # app.<site>; only datadogapp is injected there"). The v2 kit validates
-          # cleanly on stable sbx, which is the channel it was authored against.
-          # (The v3 kit publishes via `docker buildx` in the publish-v3 job and
-          # is unaffected by the sbx CLI version.)
-          brew install --cask docker/tap/sbx
+          # Latest stable sbx from the Linux .deb (installs /usr/bin/sbx). The deb
+          # matches ubuntu-24.04; bump the asset name if the runner image moves.
+          gh release download --repo docker/sbx-releases \
+            --pattern 'DockerSandboxes-linux-amd64-ubuntu2404.deb' --dir /tmp --clobber
+          sudo apt-get update
+          sudo apt-get install -y /tmp/DockerSandboxes-linux-amd64-ubuntu2404.deb
           sbx version
 
       - name: Authenticate to Docker Hub
@@ -69,7 +76,9 @@ jobs:
           # sbx kit push falls back to the Docker credential store; write it directly
           # so no Docker daemon/CLI is needed on the runner.
           mkdir -p ~/.docker
-          auth=$(printf '%s:%s' "$DH_USER" "$DH_TOKEN" | base64)
+          # base64 -w0: GNU base64 wraps at 76 cols by default, which would split
+          # the auth token across lines and corrupt config.json (BSD/macOS did not).
+          auth=$(printf '%s:%s' "$DH_USER" "$DH_TOKEN" | base64 -w0)
           printf '{"auths":{"https://index.docker.io/v1/":{"auth":"%s"}}}\n' "$auth" > ~/.docker/config.json
           # sbx v0.48+ requires its OWN Docker session for `sbx kit validate` (it no
           # longer falls back to ~/.docker/config.json for validate — only push does),
