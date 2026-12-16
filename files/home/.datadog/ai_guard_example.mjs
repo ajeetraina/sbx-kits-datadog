@@ -29,15 +29,41 @@ tracer.init({ appsec: false });
 
 const userInput = process.argv[2] ?? 'What is the weather like today?';
 
+// Attach WHO/which-agent attribution to the evaluation: tag the span with the
+// agent + sandbox identity and set the Datadog user, so the evaluation shows a
+// user in the AI Guard signal's WHO column and is filterable by agent/sandbox in
+// APM. Zero-config (values come from env the kit always sets) and harmless when
+// apm=false. A client IP is intentionally absent — a sandbox CLI has no inbound
+// request; attribute a real end-user + IP by calling evaluate() inside your app's
+// request trace instead.
+function attribute(span) {
+  const env = process.env;
+  for (const [tag, value] of [['agent', env.SBX_AGENT], ['sandbox.name', env.SANDBOX_NAME], ['sandbox.id', env.SANDBOX_ID]]) {
+    if (value) span.setTag(tag, value);
+  }
+  if (env.SANDBOX_NAME) {
+    try {
+      tracer.setUser({ id: env.SANDBOX_NAME, name: env.SBX_AGENT });
+    } catch { /* best effort — user-tracking API may differ across versions */ }
+  }
+}
+
 // block:false always returns the decision so we can inspect and enforce it
 // ourselves (block:true throws only when server-side blocking is enabled).
 try {
-  const result = await tracer.aiguard.evaluate(
-    [
-      { role: 'system', content: 'You are a helpful AI assistant.' },
-      { role: 'user', content: userInput },
-    ],
-    { block: false },
+  const result = await tracer.trace(
+    'ai_guard.request',
+    { service: process.env.DD_SERVICE || 'sbx-ai-guard' },
+    (span) => {
+      attribute(span);
+      return tracer.aiguard.evaluate(
+        [
+          { role: 'system', content: 'You are a helpful AI assistant.' },
+          { role: 'user', content: userInput },
+        ],
+        { block: false },
+      );
+    },
   );
 
   const action = result?.action ?? 'UNKNOWN';

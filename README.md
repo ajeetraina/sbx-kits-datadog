@@ -205,6 +205,17 @@ evaluation *span*, which only flushes via a Datadog Agent. Run the kit with
 broaden the API-key secret to `**.datadoghq.com` (above). Verdicts then appear as
 spans under `service:<DD_SERVICE>` and as AI Guard signals.
 
+**Attribution (who / which agent).** The shipped examples tag each evaluation with
+the agent and sandbox (`SBX_AGENT`, `SANDBOX_NAME`/`SANDBOX_ID`) and call
+`set_user`, so the AI Guard signal shows a **user** in its WHO column and the APM
+span is filterable by `@agent` / `@sandbox.name`. This is zero-config — the values
+come from env the kit always sets. A **client IP is not attributed**: a sandbox
+CLI has no inbound request, so there's no attacker IP ("No IPs found" is expected).
+To attribute a real end-user **and** client IP, call `evaluate()` inside your app's
+request trace, where the web integration + `set_user` populate both. The human
+operator's identity (not present in the sandbox) also lives in the governance audit
+stream (`source:docker-audit` → `actor_username`).
+
 ## Usage
 
 `<agent>` is any base agent (`claude`, `codex`, `gemini`, …) — no agent affinity.
