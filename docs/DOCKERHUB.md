@@ -59,7 +59,9 @@ Enforcement (`evaluate()` → DENY/ALLOW) works on its own. For console visibili
 - **Audit decisions → Log Explorer** (`source:docker-audit`): enable **AI
   Governance** in Docker Cloud so your org-managed daemon forwards decisions.
 - **AI Guard evaluation signals → the AI Guard UI**: run with `--kit-arg apm=true`
-  (starts an in-sandbox Datadog Agent) and broaden the API key to `**.datadoghq.com`.
+  (starts an in-sandbox Datadog Agent) and broaden the API key to `**.datadoghq.com`
+  (quote the host in zsh — `'**.datadoghq.com'` — or the shell globs it and fails
+  with `no matches found`).
 
 ## Non-default site or tags
 

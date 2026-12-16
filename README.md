@@ -140,6 +140,9 @@ sbx secret set-custom --host app.datadoghq.com --env DD_APP_KEY --header DD-APPL
 > `trace.agent.<DD_SITE>` + `api.<DD_SITE>`. Broaden the **API key** host to a
 > wildcard so one entry covers all three (the app key stays on `app.<DD_SITE>`):
 > `sbx secret set-custom --host '**.datadoghq.com' --env DD_API_KEY --header DD-API-KEY --value <api-key>`
+>
+> **Quote the `**` host** — in zsh an unquoted `**.datadoghq.com` is a glob and
+> fails with `zsh: no matches found` before sbx runs. Single quotes fix it.
 
 `--sandbox <name>` scopes a secret to one sandbox; `--ref 'op://…'` sources from
 1Password instead of `--value`. Confirm with `sbx secret ls` (shows the bound
