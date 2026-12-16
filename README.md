@@ -26,8 +26,11 @@ sensitive-data exfiltration**, without the keys ever entering the container.
 3. **Run an agent with the kit:**
 
    ```bash
-   sbx run claude --kit docker.io/ajeetraina777/datadog-ai-guard-kit:latest .
+   sbx run claude --kit docker.io/ajeetraina777/datadog-ai-guard-kit-v3:latest .
    ```
+
+   Use the **v3** kit (`-v3`): stock `claude`/`shell` are now v3 kits, and sbx
+   can't mix a v2 mixin with a v3 base (`cannot mix v3 kits with v1/v2 kits`).
 
 4. **Verify enforcement** — a jailbreak returns `DENY`, a benign prompt `ALLOW`:
 
@@ -203,20 +206,25 @@ spans under `service:<DD_SERVICE>` and as AI Guard signals.
 
 `<agent>` is any base agent (`claude`, `codex`, `gemini`, …) — no agent affinity.
 
+Use the **v3** kit — stock `claude`/`shell` are now v3 kits, so a v2 mixin (the
+repo-root `spec.yaml` / `…-kit:latest` form) fails with `cannot mix v3 kits with
+v1/v2 kits`. The v3 forms point at `…-kit-v3:latest` or the `v3/datadog-ai-guard`
+subpath:
+
 ```bash
 # Published OCI artifact
-sbx run claude --kit docker.io/ajeetraina777/datadog-ai-guard-kit:latest .
+sbx run claude --kit docker.io/ajeetraina777/datadog-ai-guard-kit-v3:latest .
 # Git URL (pin to a SHA)
-sbx run claude --kit "git+https://github.com/ajeetraina/sbx-kits-datadog.git#ref=<40-hex-sha>" .
+sbx run claude --kit "git+https://github.com/ajeetraina/sbx-kits-datadog.git#ref=<40-hex-sha>&dir=v3/datadog-ai-guard" .
 # Local path
-sbx run claude --kit ./sbx-kits-datadog/ .
+sbx run claude --kit ./sbx-kits-datadog/v3/datadog-ai-guard .
 ```
 
 **Non-default site/tags** — the `site` arg parameterizes `DD_SITE`, the inject
 domains, and the allowlist together:
 
 ```bash
-sbx run claude --kit ./sbx-kits-datadog/ --kit-arg site=datadoghq.eu \
+sbx run claude --kit ./sbx-kits-datadog/v3/datadog-ai-guard --kit-arg site=datadoghq.eu \
   --kit-arg env=staging --kit-arg service=my-agent .
 ```
 
