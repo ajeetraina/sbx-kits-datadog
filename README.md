@@ -108,9 +108,13 @@ raises on a blocked turn).
 
 ## Prerequisites: store your Datadog keys
 
-Datadog isn't a built-in sbx service (`sbx secret set datadogapi` is rejected), so
-store the keys with **`sbx secret set-custom`**. The container only ever sees an
-`sbx-cs-…` placeholder; the proxy swaps in the real key on outbound requests.
+Datadog isn't a built-in sbx service, so store the keys with **`sbx secret
+set-custom`**. A plain `sbx secret set datadog…` is *accepted* but **inert** — it
+stores a value with no host/header/env routing, so the proxy never injects it (the
+built-in services like `github`/`anthropic` carry that routing; Datadog doesn't).
+Only `set-custom` lets you declare the `(host, header, env)` tuple the proxy needs.
+The container only ever sees an `sbx-cs-…` placeholder; the proxy swaps in the real
+key on outbound requests.
 
 Store each key **on the AI Guard endpoint host** — `app.<DD_SITE>` for base sites
 (`datadoghq.com`, `datadoghq.eu`), the bare `<DD_SITE>` for regional
