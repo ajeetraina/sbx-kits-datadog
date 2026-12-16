@@ -43,51 +43,20 @@ args:
       they just won't show in the trace UI.
     pattern: '^(true|false)$'
 
-# Two distinct secrets => two credential entries. Both are sentinel-swapped by the
-# proxy: the container only ever sees DD_API_KEY / DD_APP_KEY == "proxy-managed",
-# and the proxy substitutes the real values into the DD-API-KEY / DD-APPLICATION-KEY
-# request headers on outbound calls to the AI Guard endpoint. The SDK's endpoint
-# host depends on the site (app.<site> for base sites; the bare <site> for
-# us3/us5/ap1), so each key injects on BOTH candidate hosts — whichever the SDK
-# actually calls gets the swap, the other rule is simply unused. Injection is keyed
-# by (domain, header), so the two keys never get crossed even though they share a
-# sentinel and their domains. Service names are kept hyphen-free (datadogapi /
-# datadogapp) so sbx can derive a valid SBX_CRED_<SERVICE>_MODE env var.
-credentials:
-  - service: datadogapi
-    description: "Datadog API key (sent as the DD-API-KEY header)."
-    required: true
-    apiKey:
-      name: DD_API_KEY
-      inject:
-        - domain: "app.${{ kit.args.site }}"
-          header: DD-API-KEY
-          format: "%s"
-        - domain: "${{ kit.args.site }}"
-          header: DD-API-KEY
-          format: "%s"
-        # apm=true only: the in-sandbox Datadog Agent forwards APM traces to the
-        # trace intake with a DD-Api-Key header, and validates the key against
-        # api.<site> with DD-API-KEY. Inject on both so the Agent's egress gets
-        # the real key swapped in (unused when apm=false).
-        - domain: "trace.agent.${{ kit.args.site }}"
-          header: DD-Api-Key
-          format: "%s"
-        - domain: "api.${{ kit.args.site }}"
-          header: DD-API-KEY
-          format: "%s"
-  - service: datadogapp
-    description: "Datadog application key (sent as the DD-APPLICATION-KEY header)."
-    required: true
-    apiKey:
-      name: DD_APP_KEY
-      inject:
-        - domain: "app.${{ kit.args.site }}"
-          header: DD-APPLICATION-KEY
-          format: "%s"
-        - domain: "${{ kit.args.site }}"
-          header: DD-APPLICATION-KEY
-          format: "%s"
+# CREDENTIALS COME FROM THE USER AS CUSTOM SECRETS, NOT AN INLINE `credentials:`
+# block. DD_API_KEY / DD_APP_KEY are set by `sbx secret set-custom --env DD_API_KEY
+# / DD_APP_KEY --header DD-API-KEY / DD-APPLICATION-KEY` (see README
+# "Prerequisites"); the proxy swaps the `sbx-cs-…` placeholder for the real key in
+# those headers on outbound calls to the AI Guard endpoint (`app.<site>` on base
+# sites, the bare `<site>` on us3/us5/ap1; `trace.agent.<site>` + `api.<site>` too
+# when `apm=true` — broaden the API key to `**.<site>`).
+#
+# Why not an inline block: `sbx kit validate` (>= v0.56) rejects two credentials
+# that route to the same host — but AI Guard's evaluate() needs BOTH the DD-API-KEY
+# and DD-APPLICATION-KEY headers on `app.<site>`, so the two keys MUST share that
+# host. In v2 the inline entries were inert anyway (the custom secret did the real
+# swap), so dropping them changes nothing at runtime. This mirrors the v3 kit,
+# which also carries no credential capability and relies on the same custom secrets.
 
 permissions:
   network:
