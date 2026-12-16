@@ -122,19 +122,41 @@ bare `<DD_SITE>` for regional sites (`us3`/`us5`/`ap1.datadoghq.com`) — never
 
 ```bash
 # Base sites (datadoghq.com, datadoghq.eu) — endpoint is app.<DD_SITE>
-sbx secret set-custom --host app.datadoghq.com --env DD_API_KEY --value <api-key>
-sbx secret set-custom --host app.datadoghq.com --env DD_APP_KEY --value <app-key>
+sbx secret set-custom --host app.datadoghq.com --env DD_API_KEY --header DD-API-KEY         --value <api-key>
+sbx secret set-custom --host app.datadoghq.com --env DD_APP_KEY --header DD-APPLICATION-KEY --value <app-key>
 
 # Regional sites (us3/us5/ap1) — endpoint is the bare <DD_SITE>, e.g.:
-# sbx secret set-custom --host us3.datadoghq.com --env DD_API_KEY --value <api-key>
-# sbx secret set-custom --host us3.datadoghq.com --env DD_APP_KEY --value <app-key>
+# sbx secret set-custom --host us3.datadoghq.com --env DD_API_KEY --header DD-API-KEY         --value <api-key>
+# sbx secret set-custom --host us3.datadoghq.com --env DD_APP_KEY --header DD-APPLICATION-KEY --value <app-key>
 ```
+
+> **Bind the app key to `DD-APPLICATION-KEY` explicitly — or AI Guard 403s.** The
+> ddtrace AI Guard client sends two headers: `DD-API-KEY` (the API key) and
+> `DD-APPLICATION-KEY` (the application key). Since **sbx v0.55.0** the proxy
+> injects a custom secret *only* into the header(s) it is bound to; without
+> `--header` it falls back to `secret.custom.defaultHeaders`
+> (`Authorization, X-Api-Key, Api-Key, X-Auth-Token, Private-Token, X-Goog-Api-Key,
+> DD-API-KEY`). `DD-API-KEY` is in that list so the API key works by default, but
+> **`DD-APPLICATION-KEY` is not** — so an unbound `DD_APP_KEY` is never swapped, the
+> raw `sbx-cs-…` placeholder reaches Datadog as the application key, and
+> `evaluate()` fails with **HTTP 403**. The `--header` flags above fix it. To
+> correct a secret you already stored, rebind in place:
+> `sbx secret set-custom --placeholder <sbx-cs-…> --header DD-APPLICATION-KEY`
+> (header-only changes keep the stored value; changing the *host* re-prompts for
+> the key).
 
 Add `--sandbox <name>` to scope a secret to one sandbox (otherwise it applies to
 all); pass `--ref 'op://…'` instead of `--value` to source from 1Password without
-putting the key in your shell history. Confirm with `sbx secret ls`. A freshly
-created sandbox picks up the placeholder as `DD_API_KEY` / `DD_APP_KEY`
-automatically; for an already-running sandbox, recreate it so the env is injected.
+putting the key in your shell history. Confirm with `sbx secret ls` (it shows the
+bound header per secret). A freshly created sandbox picks up the placeholder as
+`DD_API_KEY` / `DD_APP_KEY` automatically; for an already-running sandbox, recreate
+it so the env is injected.
+
+> **For the `apm=true` trace UI**, the in-sandbox Agent also sends the API key to
+> `trace.agent.<DD_SITE>` and `api.<DD_SITE>`, not just `app.<DD_SITE>`. Broaden the
+> **API key** host to a wildcard so one entry covers all three (the app key stays on
+> `app.<DD_SITE>` — trace intake needs only the API key):
+> `sbx secret set-custom --host '**.datadoghq.com' --env DD_API_KEY --header DD-API-KEY --value <api-key>`
 
 Get keys in Datadog under **Organization Settings → API Keys / Application Keys**.
 
