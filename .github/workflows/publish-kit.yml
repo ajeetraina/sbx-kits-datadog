@@ -163,3 +163,12 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --provenance=true \
             --push ${{ steps.meta.outputs.args }}
+
+      - name: Sync Docker Hub overview
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          REPO: ${{ env.REPO_V3 }}   # push the overview to the v3 repo, not v2
+        run: |
+          chmod +x scripts/update-dockerhub-readme.sh
+          ./scripts/update-dockerhub-readme.sh docs/DOCKERHUB.md
